@@ -152,10 +152,20 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (scope_id, device)
   );
   `,
+  `
+  -- What a cloud account's network looked like at one scan. Checks are worked out from it when it is read.
+  CREATE TABLE cloud_snapshots (id TEXT PRIMARY KEY, provider TEXT NOT NULL, account TEXT NOT NULL, taken_at TEXT NOT NULL, data_json TEXT NOT NULL);
+  CREATE INDEX cloud_snapshots_account ON cloud_snapshots(provider, account, taken_at);
+  `,
+  `
+  -- A fix to a cloud account, from proposal to result. data_json holds the plan, who approved it and how far it got.
+  CREATE TABLE cloud_changes (id TEXT PRIMARY KEY, account TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, data_json TEXT NOT NULL);
+  CREATE INDEX cloud_changes_account ON cloud_changes(account, created_at);
+  `,
 ];
 
 export function resolveDatabasePath(url: string | undefined, cwd = process.cwd()): string {
-  const raw = (url ?? "file:./data/tiny-snitch.db").trim();
+  const raw = url?.trim() || "file:./data/tiny-snitch.db";
   if (raw === ":memory:" || raw === "file::memory:") return ":memory:";
   if (!raw.startsWith("file:")) throw new Error("DATABASE_URL must look like file:./data/tiny-snitch.db");
   return resolve(cwd, raw.slice("file:".length));

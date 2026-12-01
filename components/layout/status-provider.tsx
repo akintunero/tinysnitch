@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { LabSummary } from "@/lib/cml/labs";
+import type { SnapshotMeta } from "@/lib/cloud/store";
 import { apiGet, apiSend } from "@/lib/client";
 import { type Role, atLeast } from "@/lib/auth/roles";
 import type { Settings } from "@/lib/settings";
@@ -34,6 +35,10 @@ type Value = {
   refreshStatus: () => Promise<void>; refreshLabs: () => Promise<void>;
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
   selectLab: (id: string | null) => Promise<void>;
+  /** The newest scan of each cloud account, which one is being looked at, and how to change or reload that. */
+  cloud: SnapshotMeta[] | null; cloudAccount: string | null; selectCloud: (account: string) => void; refreshCloud: () => Promise<void>;
+  /** True while a cloud account is what the person is working on, so pages that know about cloud show it. */
+  cloudMode: boolean; leaveCloud: () => void;
   session: Session | null; refreshSession: () => Promise<void>; signOut: () => Promise<void>;
   /** Whether the person using the app has at least this role. Everyone does while login is off. */
   can: (min: Role) => boolean;
@@ -53,6 +58,14 @@ export function StatusProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [labs, setLabs] = useState<LabsState>({ labs: [], totals: null, error: null, loading: false, warnings: [] });
   const wasConnected = useRef(false);
+  const [cloud, setCloud] = useState<SnapshotMeta[] | null>(null);
+  const [pickedCloud, setPickedCloud] = useState<string | null>(null);
+  const [cloudMode, setCloudMode] = useState(false);
+  // A per-browser convenience: remember which side was being worked on across reloads.
+  useEffect(() => { try { setCloudMode(localStorage.getItem("ts-cloud-mode") === "1"); } catch { /* storage may be blocked */ } }, []);
+  const keepMode = useCallback((on: boolean) => { setCloudMode(on); try { localStorage.setItem("ts-cloud-mode", on ? "1" : "0"); } catch { /* storage may be blocked */ } }, []);
+  const selectCloud = useCallback((account: string) => { setPickedCloud(account); keepMode(true); }, [keepMode]);
+  const leaveCloud = useCallback(() => keepMode(false), [keepMode]);
   const [session, setSession] = useState<Session | null>(null);
 
   const refreshSession = useCallback(async () => {
@@ -110,6 +123,12 @@ export function StatusProvider({ children }: { children: React.ReactNode }) {
   }, [ready, connected, refreshLabs]);
   useEffect(() => { if (ready) void refreshLabs(); }, [ready, who, refreshLabs]);
 
+  const refreshCloud = useCallback(async () => {
+    try { setCloud((await apiGet<{ snapshots: SnapshotMeta[] }>("/api/cloud?profiles=0")).snapshots); } catch { setCloud([]); }
+  }, []);
+  useEffect(() => { if (ready) void refreshCloud(); }, [ready, who, refreshCloud]);
+  const cloudAccount = cloud?.some((s) => s.account === pickedCloud) ? pickedCloud : cloud?.[0]?.account ?? null;
+
   const updateSettings = useCallback(async (patch: Partial<Settings>) => {
     setSettings(await apiSend<Settings>("PUT", "/api/settings", patch));
   }, []);
@@ -121,7 +140,7 @@ export function StatusProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     try { await apiSend("POST", "/api/auth/logout"); } catch { /* the session may already be gone */ }
-    setSettings(null); setStatus(null);
+    setSettings(null); setStatus(null); setCloud(null);
     setLabs({ labs: [], totals: null, error: null, loading: false, warnings: [] });
     await refreshSession();
   }, [refreshSession]);
@@ -129,8 +148,8 @@ export function StatusProvider({ children }: { children: React.ReactNode }) {
   const can = useCallback((min: Role) => !session?.authEnabled || (session.user !== null && atLeast(session.user.role, min)), [session]);
 
   const value = useMemo(
-    () => ({ status, statusError, settings, labs, refreshStatus, refreshLabs, updateSettings, selectLab, session, refreshSession, signOut, can }),
-    [status, statusError, settings, labs, refreshStatus, refreshLabs, updateSettings, selectLab, session, refreshSession, signOut, can],
+    () => ({ status, statusError, settings, labs, refreshStatus, refreshLabs, updateSettings, selectLab, cloud, cloudAccount, selectCloud, refreshCloud, cloudMode, leaveCloud, session, refreshSession, signOut, can }),
+    [status, statusError, settings, labs, refreshStatus, refreshLabs, updateSettings, selectLab, cloud, cloudAccount, selectCloud, refreshCloud, cloudMode, leaveCloud, session, refreshSession, signOut, can],
   );
   return <StatusCtx.Provider value={value}>{children}</StatusCtx.Provider>;
 }

@@ -20,7 +20,7 @@ export function LabsTable() {
   if (labs.error && !labs.labs.length) {
     return (
       <EmptyState title="No network source is available" action={<Button onClick={() => void refreshLabs()}>Try again</Button>}>
-        {labs.error}{status?.mcp.configured === false ? " Set up the MCP connection, or point TS_INVENTORY_FILE at an inventory file (see the README)." : ""}
+        {labs.error}{status?.mcp.configured === false ? " To add devices, set TS_INVENTORY_FILE (an inventory file), TS_ANSIBLE_INVENTORY or NETBOX_URL in .env.local and restart. A simulator connection is optional. For AWS, use the Cloud page. The README shows each format." : ""}
       </EmptyState>
     );
   }

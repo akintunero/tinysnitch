@@ -1,0 +1,52 @@
+{
+  "profiles": ["sandbox"],
+  "sts get-caller-identity": { "Account": "111122223333" },
+  "iam get-account-summary": {"SummaryMap":{"AccountMFAEnabled":1,"AccountAccessKeysPresent":0}},
+  "iam get-account-password-policy": {"PasswordPolicy":{"MinimumPasswordLength":16}},
+  "iam generate-credential-report": {"State":"COMPLETE"},
+  "iam get-credential-report": {"Content":"dXNlcixwYXNzd29yZF9lbmFibGVkLG1mYV9hY3RpdmUsYWNjZXNzX2tleV8xX2FjdGl2ZSxhY2Nlc3Nfa2V5XzFfbGFzdF9yb3RhdGVkLGFjY2Vzc19rZXlfMV9sYXN0X3VzZWRfZGF0ZSxhY2Nlc3Nfa2V5XzJfYWN0aXZlLGFjY2Vzc19rZXlfMl9sYXN0X3JvdGF0ZWQsYWNjZXNzX2tleV8yX2xhc3RfdXNlZF9kYXRl"},
+  "iam get-account-authorization-details": {"UserDetailList":[],"GroupDetailList":[],"RoleDetailList":[],"Policies":[]},
+  "ec2 describe-vpcs": { "Vpcs": [
+    { "VpcId": "vpc-app", "CidrBlock": "10.20.0.0/16", "Tags": [{ "Key": "Name", "Value": "app" }] },
+    { "VpcId": "vpc-data", "CidrBlock": "10.20.128.0/20", "Tags": [{ "Key": "Name", "Value": "data" }] }
+  ] },
+  "ec2 describe-subnets": { "Subnets": [
+    { "SubnetId": "subnet-public", "VpcId": "vpc-app", "CidrBlock": "10.20.1.0/24", "AvailabilityZone": "us-east-1a", "MapPublicIpOnLaunch": true, "Tags": [{ "Key": "Name", "Value": "public" }] },
+    { "SubnetId": "subnet-private", "VpcId": "vpc-app", "CidrBlock": "10.20.2.0/24", "AvailabilityZone": "us-east-1b", "Tags": [{ "Key": "Name", "Value": "private" }] }
+  ] },
+  "ec2 describe-route-tables": { "RouteTables": [
+    { "RouteTableId": "rtb-main", "VpcId": "vpc-app", "Associations": [{ "Main": true }], "Routes": [
+      { "DestinationCidrBlock": "10.20.0.0/16", "GatewayId": "local", "State": "active" },
+      { "DestinationCidrBlock": "192.168.0.0/16", "VpcPeeringConnectionId": "pcx-old", "State": "blackhole" }
+    ] },
+    { "RouteTableId": "rtb-public", "VpcId": "vpc-app", "Associations": [{ "SubnetId": "subnet-public" }], "Routes": [{ "DestinationCidrBlock": "0.0.0.0/0", "GatewayId": "igw-1", "State": "active" }] }
+  ] },
+  "ec2 describe-security-groups": { "SecurityGroups": [
+    { "GroupId": "sg-web", "GroupName": "web", "VpcId": "vpc-app", "IpPermissions": [
+      { "IpProtocol": "tcp", "FromPort": 443, "ToPort": 443, "IpRanges": [{ "CidrIp": "0.0.0.0/0" }] },
+      { "IpProtocol": "tcp", "FromPort": 22, "ToPort": 22, "IpRanges": [{ "CidrIp": "0.0.0.0/0" }] }
+    ] },
+    { "GroupId": "sg-db", "GroupName": "db", "VpcId": "vpc-app", "IpPermissions": [{ "IpProtocol": "tcp", "FromPort": 5432, "ToPort": 5432, "IpRanges": [{ "CidrIp": "10.20.0.0/16" }] }] },
+    { "GroupId": "sg-old", "GroupName": "old", "VpcId": "vpc-app", "IpPermissions": [{ "IpProtocol": "-1", "Ipv6Ranges": [{ "CidrIpv6": "::/0" }] }] }
+  ] },
+  "ec2 describe-network-acls": { "NetworkAcls": [
+    { "NetworkAclId": "acl-1", "VpcId": "vpc-app", "IsDefault": true, "Associations": [{ "SubnetId": "subnet-public" }, { "SubnetId": "subnet-private" }], "Entries": [
+      { "RuleNumber": 100, "Egress": false, "RuleAction": "allow", "Protocol": "-1", "CidrBlock": "0.0.0.0/0" },
+      { "RuleNumber": 32767, "Egress": false, "RuleAction": "deny", "Protocol": "-1", "CidrBlock": "0.0.0.0/0" }
+    ] }
+  ] },
+  "ec2 describe-network-interfaces": { "NetworkInterfaces": [
+    { "NetworkInterfaceId": "eni-web", "VpcId": "vpc-app", "SubnetId": "subnet-public", "Groups": [{ "GroupId": "sg-web" }], "Attachment": { "InstanceId": "i-web" }, "PrivateIpAddresses": [{ "PrivateIpAddress": "10.20.1.10", "Association": { "PublicIp": "203.0.113.10" } }] },
+    { "NetworkInterfaceId": "eni-db", "VpcId": "vpc-app", "SubnetId": "subnet-private", "Groups": [{ "GroupId": "sg-db" }], "Description": "RDSNetworkInterface", "PrivateIpAddresses": [{ "PrivateIpAddress": "10.20.2.20" }] }
+  ] },
+  "ec2 describe-internet-gateways": { "InternetGateways": [{ "InternetGatewayId": "igw-1", "Attachments": [{ "VpcId": "vpc-app" }] }] },
+  "ec2 describe-instances": { "Reservations": [] },
+  "ec2 describe-nat-gateways": { "NatGateways": [] },
+  "ec2 describe-transit-gateway-vpc-attachments": { "TransitGatewayVpcAttachments": [] },
+  "ec2 describe-vpc-peering-connections": { "VpcPeeringConnections": [] },
+  "ec2 describe-flow-logs": { "FlowLogs": [{ "FlowLogId": "fl-1", "ResourceId": "vpc-data", "FlowLogStatus": "ACTIVE" }] },
+  "ec2 describe-vpn-connections": { "VpnConnections": [{ "VpnConnectionId": "vpn-1", "State": "available", "VgwTelemetry": [{ "OutsideIpAddress": "198.51.100.1", "Status": "UP" }, { "OutsideIpAddress": "198.51.100.2", "Status": "DOWN" }] }] },
+  "rds describe-db-instances": { "DBInstances": [{ "DBInstanceIdentifier": "orders", "Engine": "postgres", "PubliclyAccessible": true, "Endpoint": { "Port": 5432 }, "DBSubnetGroup": { "VpcId": "vpc-app", "Subnets": [{ "SubnetIdentifier": "subnet-private" }] }, "VpcSecurityGroups": [{ "VpcSecurityGroupId": "sg-db" }] }] },
+  "elbv2 describe-load-balancers": { "LoadBalancers": [{ "LoadBalancerArn": "arn:aws:elasticloadbalancing:us-east-1:111122223333:loadbalancer/app/front/abc", "LoadBalancerName": "front", "Scheme": "internet-facing", "Type": "application", "VpcId": "vpc-app" }] },
+  "elbv2 describe-listeners": { "Listeners": [{ "Protocol": "HTTP", "Port": 80, "DefaultActions": [{ "Type": "forward" }] }] }
+}

@@ -6,9 +6,11 @@ import { json, route } from "@/lib/server/http";
 export const dynamic = "force-dynamic";
 
 /** Conversations for the selected lab (all of them when no lab is selected). */
-export const GET = route(async () => {
+export const GET = route(async (req) => {
   const { db } = getContext();
-  return json({ conversations: listConversations(db, getSettings(db).selectedLabId) });
+  const account = new URL(req.url).searchParams.get("account");
+  const about = account && /^\d{12}$/.test(account) ? `aws:${account}` : getSettings(db).selectedLabId;
+  return json({ conversations: listConversations(db, about) });
 });
 
 /** Deletes every conversation of the selected network. */

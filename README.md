@@ -108,6 +108,12 @@ provisioned through Tiny Snitch.
 - **Backups and drift.** Versions are stored only when they differ (ignoring timestamps); a difference no Tiny Snitch change explains is
   **drift**. Scheduled backups and diagnostics are read-only. The newest 100 versions per device are kept, masked for secrets.
 
+## Cloud networks (AWS, first release)
+
+The **Cloud** page reads one AWS account and reports what is exposed and why: services reachable from the internet (public address, route, security group and network ACL together), open security groups, public databases, VPCs without flow logs, blackhole routes, overlapping ranges, plain-HTTP load balancers and VPN tunnels that are down. It also checks identity (IAM): root protection, missing MFA, stale access keys, over-broad policies and roles outsiders can assume. It also lists VPCs, subnets, gateways and peerings, and with a cloud account selected the **Topology** page draws them, marking resources that have findings.
+
+It needs AWS CLI version 2 on the machine that runs Tiny Snitch and a profile signed in with a read-only role. Tiny Snitch uses the profile name only, runs only `describe` calls, and does not send results to the AI model. Details: [usage guide, section 6.7](docs/USAGE.md). A finding can be turned into a fix, on the page or by asking the assistant (which only sees stand-ins for your identifiers). A person approves it, Tiny Snitch applies a fixed set of calls only if the account is unchanged, scans again to confirm, and can roll back reversible steps. Azure and GCP are not supported yet, and this release has had one scan of a small real sandbox account; most checks have only run against test data.
+
 ## The AI model and your data
 
 Use the model you choose: **Anthropic**, or **anything that speaks the OpenAI chat-completions format** (OpenAI, Azure OpenAI, OpenRouter,

@@ -6,10 +6,23 @@ import { useApp } from "@/components/layout/status-provider";
 import { EmptyState, PageHeader } from "@/components/ui/status-dot";
 
 export default function Assistant() {
-  const { status } = useApp();
+  const { status, cloudMode, cloudAccount, settings, labs } = useApp();
   if (!status) return <p className="text-soft">Loading...</p>;
 
-  if (status.mcp.status !== "connected") {
+  const cloud = cloudMode ? cloudAccount : null;
+  // Only a network that comes from the MCP server needs it; inventory, Ansible and NetBox networks are read directly.
+  const selected = labs.labs.find((l) => l.id === settings?.selectedLabId);
+  if (!cloud && !settings?.selectedLabId) {
+    return (
+      <>
+        <PageHeader title="Network Assistant" />
+        <EmptyState title="Nothing selected" action={<Link href="/networks" className="text-[13px] underline">Choose a network</Link>}>
+          Pick a network on the Networks page, or scan an AWS account on the Cloud page and select it at the top.
+        </EmptyState>
+      </>
+    );
+  }
+  if (!cloud && (!selected || (selected.providerKind ?? "cml") === "cml") && status.mcp.status !== "connected") {
     return (
       <>
         <PageHeader title="Network Assistant" />
@@ -29,5 +42,5 @@ export default function Assistant() {
       </>
     );
   }
-  return <ChatView />;
+  return <ChatView key={cloud ?? "network"} cloudAccount={cloud} />;
 }

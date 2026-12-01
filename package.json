@@ -2,7 +2,7 @@
   "name": "tiny-snitch",
   "private": true,
   "version": "0.2.0",
-  "description": "AI-powered network engineering workbench for Cisco Modeling Labs.",
+  "description": "AI-assisted workbench for network and cloud engineers: devices, simulators and AWS.",
   "type": "module",
   "engines": {
     "node": ">=22.13"

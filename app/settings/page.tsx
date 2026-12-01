@@ -124,14 +124,14 @@ export default function Settings() {
 
       <Section title="MCP server (lab simulators, optional)">
         <dl>
-          <Row label="Status"><StatusDot tone={mcpTone(mcp?.status)} label={mcp?.status ?? "checking"} /></Row>
+          <Row label="Status"><StatusDot tone={mcp && !mcp.configured ? "idle" : mcpTone(mcp?.status)} label={mcp && !mcp.configured ? "not configured" : (mcp?.status ?? "checking")} /></Row>
           <Row label="Transport">{mcp?.transport ?? "not configured"}</Row>
           <Row label="Command or endpoint"><span className="block text-left font-mono text-[12px] [overflow-wrap:anywhere]">{mcp?.endpoint ?? "none"}</span></Row>
           {mcp?.server ? <Row label="Server">{mcp.server.name} {mcp.server.version}</Row> : null}
           <Row label="Tools discovered">{mcp?.toolCount ?? 0}</Row>
           <Row label="Last attempt">{relativeTime(mcp?.lastAttempt)}</Row>
           {mcp?.lastError ? <Row label="Last error"><span className="text-bad">{mcp.lastError}</span></Row> : null}
-          {mcp && !mcp.configured ? <Row label="Configuration"><span className="text-bad">{mcp.configError}</span></Row> : null}
+          {mcp && !mcp.configured ? <Row label="Configuration">{mcp.configError === "Set CML_MCP_TRANSPORT to stdio or http." ? <span className="text-soft">Not set up. Only needed for lab simulators.</span> : <span className="text-bad">{mcp.configError}</span>}</Row> : null}
         </dl>
         <p className="text-soft mt-2 text-[12px]">Set in <code className="font-mono">.env.local</code>. Variable names are shown; credentials and header values never are.</p>
         <div className="mt-3"><Button onClick={() => void act("reconnect")} disabled={!mcp?.configured || busy !== null}>{busy === "reconnect" ? "Reconnecting" : "Reconnect"}</Button></div>

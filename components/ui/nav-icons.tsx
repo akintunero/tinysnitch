@@ -47,6 +47,10 @@ export const ActivityIcon = (p: P) => (
 export const ServicesIcon = (p: P) => (
   <Base {...p}><path d="M10 3l7 3.5-7 3.5-7-3.5zM3 10l7 3.5 7-3.5M3 13.5L10 17l7-3.5" /></Base>
 );
+/** A cloud with square joints. */
+export const CloudIcon = (p: P) => (
+  <Base {...p}><path d="M5 15h10l2-2v-2l-2-2h-1V7l-2-2H9L7 7v2H5l-2 2v2z" /></Base>
+);
 export const SettingsIcon = (p: P) => (
   <Base {...p}><path d="M3 6h8M15 6h2M3 14h2M9 14h8M13 4v4h-2M7 12v4H5" /></Base>
 );

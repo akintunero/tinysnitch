@@ -114,14 +114,16 @@ export type LlmConfig = { provider: LlmProvider; model: string; apiKey?: string;
  * ANTHROPIC_API_KEY and ANTHROPIC_MODEL still work for the anthropic provider.
  */
 export function loadLlmConfig(env: Env = process.env): LlmConfig {
-  const raw = (env.LLM_PROVIDER ?? "anthropic").trim().toLowerCase();
+  // A line left blank in .env.local (as in .env.example) means "not set", never an empty value that hides another.
+  const set = (...names: string[]) => names.map((n) => env[n]?.trim()).find(Boolean);
+  const raw = (set("LLM_PROVIDER") ?? "anthropic").toLowerCase();
   const provider: LlmProvider | null = raw === "anthropic" ? "anthropic" : raw === "openai" || raw === "openai-compatible" ? "openai" : null;
   if (!provider) throw new ConfigError(`LLM_PROVIDER=${env.LLM_PROVIDER} is not supported. Use anthropic or openai.`, ["LLM_PROVIDER"]);
   const baseUrl = env.LLM_BASE_URL?.trim() || undefined;
   const allowInsecure = env.LLM_ALLOW_INSECURE_HTTP === "1";
   if (provider === "anthropic") {
-    const apiKey = (env.LLM_API_KEY ?? env.ANTHROPIC_API_KEY)?.trim();
-    const model = (env.LLM_MODEL ?? env.ANTHROPIC_MODEL)?.trim();
+    const apiKey = set("LLM_API_KEY", "ANTHROPIC_API_KEY");
+    const model = set("LLM_MODEL", "ANTHROPIC_MODEL");
     const missing = [!apiKey && "ANTHROPIC_API_KEY", !model && "ANTHROPIC_MODEL"].filter((x): x is string => !!x);
     if (missing.length) throw new ConfigError(`Missing ${missing.join(" and ")}.`, missing);
     return { provider, apiKey, model: model!, baseUrl, allowInsecure };
@@ -129,7 +131,7 @@ export function loadLlmConfig(env: Env = process.env): LlmConfig {
   const model = env.LLM_MODEL?.trim();
   const missing = [!baseUrl && "LLM_BASE_URL", !model && "LLM_MODEL"].filter((x): x is string => !!x);
   if (missing.length) throw new ConfigError(`Missing ${missing.join(" and ")} for LLM_PROVIDER=openai.`, missing);
-  return { provider, apiKey: (env.LLM_API_KEY ?? env.OPENAI_API_KEY)?.trim() || undefined, model: model!, baseUrl, allowInsecure };
+  return { provider, apiKey: set("LLM_API_KEY", "OPENAI_API_KEY"), model: model!, baseUrl, allowInsecure };
 }
 
 /** One line saying where requests go, without a key: for Settings. */

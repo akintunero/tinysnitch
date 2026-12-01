@@ -399,6 +399,41 @@ off under Settings, Changes. Sign-offs and withdrawals are recorded in Activity.
 
 ---
 
+### 6.7 Cloud networks (AWS)
+
+1. Install AWS CLI version 2 on the machine that runs Tiny Snitch (the Docker image does not include it).
+2. Sign in with a read-only role. Single sign-on is best:
+
+   ```
+   aws configure sso --profile sandbox-readonly
+   aws sso login --profile sandbox-readonly
+   ```
+
+   The AWS managed policy `SecurityAudit` covers what is read. A narrower policy needs: `sts:GetCallerIdentity`; `ec2:DescribeInstances` (for names), `DescribeVpcs`, `DescribeSubnets`, `DescribeRouteTables`, `DescribeSecurityGroups`, `DescribeNetworkAcls`, `DescribeNetworkInterfaces`, `DescribeInternetGateways`, `DescribeNatGateways`, `DescribeTransitGatewayVpcAttachments`, `DescribeVpcPeeringConnections`, `DescribeFlowLogs`, `DescribeVpnConnections`; `rds:DescribeDBInstances`; `elasticloadbalancing:DescribeLoadBalancers`, `DescribeListeners`; for identity, `iam:GetAccountSummary`, `GetAccountPasswordPolicy`, `GenerateCredentialReport`, `GetCredentialReport`, `GetAccountAuthorizationDetails`.
+
+   Identity checks cover: root MFA and root keys, the password policy, console users without MFA, old and unused access keys, policies that allow everything or let their holder gain access, people with administrator access, and roles outsiders can assume. They do not evaluate permission boundaries, service control policies or resource policies, and identity findings are never fixed automatically.
+3. Open **Cloud**, choose the profile, list up to 8 regions and select **Scan account**.
+
+Reading the result:
+
+- **Critical** means a sensitive port is reachable: public address, route to an internet gateway, a security group open to the internet and a network ACL that lets it in.
+- An open security group that nothing uses is ranked **low**.
+- If a read is refused or fails, the page says the scan is incomplete and which data is missing. Do not read the absence of findings as safety.
+- Not considered: host firewalls, AWS Network Firewall, outbound ACL rules, prefix list contents, IAM, and anything outside the regions you listed.
+
+The last 20 scans of each account are kept in the database. They contain account and resource identifiers, so protect the database accordingly. `TS_AWS_CLI` can point to the CLI if it is not on the path.
+
+### 6.8 Fixing a cloud finding
+
+1. On **Cloud**, open a finding and select **Propose fix**, or select the account at the top, open **Assistant** and ask. For an open rule, name the address ranges that still need access; with none, nobody can connect through that rule afterwards.
+2. Under **Fixes**, read the exact commands and warnings. Select **Approve**. With sign-in on and another approver available, the proposer cannot approve their own fix.
+3. Select **Apply to AWS**. The account is read again first; if it no longer produces the same plan, nothing changes. Afterwards it is read once more to confirm the finding has gone.
+4. **Roll back** undoes the steps of a reversible fix.
+
+Fixable: open inbound rules (narrowed or removed), dead routes and unused security groups (both cannot be undone) and automatic public IPs. Suggest mode applies nothing. Applying needs write permission on the profile: `ec2:AuthorizeSecurityGroupIngress`, `RevokeSecurityGroupIngress`, `DeleteRoute`, `DeleteSecurityGroup`, `ModifySubnetAttribute`. If the infrastructure is managed by CloudFormation or Terraform, change it there as well, or the next deployment may undo the fix.
+
+The assistant receives stand-ins instead of account numbers, resource ids, names and addresses, and has no tool that approves or applies.
+
 ## 7. Settings
 
 | Tab | What is there |

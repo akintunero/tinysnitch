@@ -21,9 +21,9 @@ const examples = (network: string | null, router: string | null) => [
   "What changed on these devices recently?",
 ];
 
-const KEY = "ts.conversation";
-const remember = (id: string | null) => { try { if (id) localStorage.setItem(KEY, id); else localStorage.removeItem(KEY); } catch { /* storage can be blocked */ } };
-const recall = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+const remember = (key: string, id: string | null) => { try { if (id) localStorage.setItem(key, id); else localStorage.removeItem(key); } catch { /* storage can be blocked */ } };
+const recall = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+const CLOUD_EXAMPLES = ["What is exposed to the internet, and why?", "Which findings should I fix first?", "Fix the open SSH rule. Only my office address needs access.", "What could not be checked in the last scan?"];
 
 const fromStored =(m: StoredMessage): UiMessage => ({ key: `s${m.id}`, role: m.role, parts: m.parts, error: m.error, streaming: false });
 
@@ -45,8 +45,9 @@ function PrivacyNotice({ mode, environment }: { mode: string; environment: strin
   );
 }
 
-export function ChatView() {
-  const { settings, labs } = useApp();
+export function ChatView({ cloudAccount = null }: { cloudAccount?: string | null }) {
+  const { settings, labs, refreshCloud } = useApp();
+  const KEY = cloudAccount ? `ts.conversation.aws.${cloudAccount}` : "ts.conversation";
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -62,16 +63,16 @@ export function ChatView() {
   useEffect(() => {
     setRouter(null);
     const id = settings?.selectedLabId;
-    if (!id) return;
+    if (!id || cloudAccount) return;
     apiGet<{ nodes: { label: string; kind: string }[] }>(`/api/labs/${encodeURIComponent(id)}/topology`)
       .then((t) => setRouter(t.nodes.find((n) => n.kind === "router" || n.kind === "l3switch")?.label ?? null))
       .catch(() => undefined);
-  }, [settings?.selectedLabId]);
+  }, [settings?.selectedLabId, cloudAccount]);
   const labTitle = labs.labs.find((l) => l.id === settings?.selectedLabId)?.title ?? settings?.selectedLabTitle ?? null;
 
   const loadList = useCallback(async () => {
-    try { setConversations((await apiGet<{ conversations: Conversation[] }>("/api/conversations")).conversations); } catch { /* the list is a convenience */ }
-  }, []);
+    try { setConversations((await apiGet<{ conversations: Conversation[] }>(`/api/conversations${cloudAccount ? `?account=${cloudAccount}` : ""}`)).conversations); } catch { /* the list is a convenience */ }
+  }, [cloudAccount]);
   useEffect(() => { void loadList(); }, [loadList, settings?.selectedLabId]);
 
   // A question handed over from another page (a finding's "Ask the assistant") arrives as ?q=, and is only prefilled:
@@ -89,11 +90,11 @@ export function ChatView() {
   const open = async (id: string | null) => {
     setProblem(null);
     setConfirmDelete(false);
-    if (!id) { setConversationId(null); setMessages([]); remember(null); return; }
+    if (!id) { setConversationId(null); setMessages([]); remember(KEY, null); return; }
     try {
       const r = await apiGet<{ messages: StoredMessage[] }>(`/api/conversations/${id}`);
       setConversationId(id);
-      remember(id);
+      remember(KEY, id);
       const shown = r.messages.map(fromStored);
       // The server keeps answering after you leave the page and saves the reply when it is done. If the last saved
       // message is still the question, show it as pending and look again until the answer arrives.
@@ -101,7 +102,7 @@ export function ChatView() {
       setMessages(shown);
       pinned.current = true;
       if (shown.at(-1)?.key === "pending") waitFor(id);
-    } catch (e) { setProblem((e as Error).message); remember(null); }
+    } catch (e) { setProblem((e as Error).message); remember(KEY, null); }
   };
 
   const poll = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -122,7 +123,7 @@ export function ChatView() {
   // A question handed over with ?q= starts fresh instead.
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("q")) return;
-    const id = recall();
+    const id = recall(KEY);
     if (id) void open(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -137,7 +138,7 @@ export function ChatView() {
   const patchLast = (fn: (m: UiMessage) => UiMessage) => setMessages((all) => all.map((m, i) => (i === all.length - 1 ? fn(m) : m)));
 
   const apply = (e: ChatEvent) => {
-    if (e.type === "conversation") { setConversationId(e.id); remember(e.id); return; }
+    if (e.type === "conversation") { setConversationId(e.id); remember(KEY, e.id); return; }
     patchLast((m) => {
       const parts = [...m.parts];
       if (e.type === "text") {
@@ -168,7 +169,7 @@ export function ChatView() {
     const ac = new AbortController();
     abort.current = ac;
     try {
-      const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: text, conversationId: conversationId ?? undefined }), signal: ac.signal });
+      const res = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: text, conversationId: conversationId ?? undefined, cloudAccount: cloudAccount ?? undefined }), signal: ac.signal });
       if (!res.ok || !res.body) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         patchLast((m) => ({ ...m, error: body?.error ?? `The request failed (${res.status}).`, streaming: false }));
@@ -195,6 +196,7 @@ export function ChatView() {
       abort.current = null;
       setBusy(false);
       void loadList();
+      if (cloudAccount) void refreshCloud();
     }
   };
 
@@ -204,7 +206,7 @@ export function ChatView() {
     <div className="flex h-full min-h-0 flex-col">
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line pb-3">
         <h1 className="text-[20px] font-semibold leading-7 tracking-tight">Network Assistant</h1>
-        <span className="text-soft text-[12px]">{labTitle ? `Network: ${labTitle}` : "No network selected"}</span>
+        <span className="text-soft text-[12px]">{cloudAccount ? `AWS account ${cloudAccount}` : labTitle ? `Network: ${labTitle}` : "No network selected"}</span>
         <div className="ml-auto flex items-center gap-2">
           <label className="flex items-center gap-2 text-[12px]">
             <span className="sr-only">Conversation</span>
@@ -216,7 +218,7 @@ export function ChatView() {
           {conversationId ? (confirmDelete
             ? <><Button size="sm" onClick={() => void remove()}>Delete it</Button><Button size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>Keep</Button></>
             : <Button size="sm" variant="ghost" onClick={() => setConfirmDelete(true)} disabled={busy}>Delete</Button>) : null}
-          {conversations.length > 1 && !busy ? (
+          {conversations.length > 1 && !busy && !cloudAccount ? (
             <ConfirmButton
               size="sm"
               variant="ghost"
@@ -232,9 +234,9 @@ export function ChatView() {
       <div ref={scroller} onScroll={(e) => { const el = e.currentTarget; pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; }} className="min-h-0 flex-1 overflow-y-auto pr-1" aria-live="polite">
         {messages.length === 0 ? (
           <div className="py-6">
-            <p className="text-[13px]">Ask about the selected network. The assistant reads live device data each time it answers. It cannot change a device: a change you ask for becomes a proposal on the Configurations page.</p>
+            <p className="text-[13px]">{cloudAccount ? <>Ask about this cloud account. The assistant reads the latest scan. It cannot change anything in AWS: a fix you ask for waits on the <a href="/cloud" className="underline">Cloud page</a> for a person to approve and apply.</> : "Ask about the selected network. The assistant reads live device data each time it answers. It cannot change a device: a change you ask for becomes a proposal on the Configurations page."}</p>
             <ul className="mt-4 space-y-1.5">
-              {examples(labTitle, router).map((q) => <li key={q}><button type="button" onClick={() => { setInput(q); inputRef.current?.focus(); }} className="text-left text-[13px] underline decoration-line underline-offset-2 hover:decoration-ink">{q}</button></li>)}
+              {(cloudAccount ? CLOUD_EXAMPLES : examples(labTitle, router)).map((q) => <li key={q}><button type="button" onClick={() => { setInput(q); inputRef.current?.focus(); }} className="text-left text-[13px] underline decoration-line underline-offset-2 hover:decoration-ink">{q}</button></li>)}
             </ul>
           </div>
         ) : null}
@@ -245,13 +247,14 @@ export function ChatView() {
               ? (m.role === "user" ? <p key={i} className="whitespace-pre-wrap break-words text-[14px]">{p.text}</p> : <div key={i} className="break-words text-[14px]"><Markdown>{p.text}</Markdown></div>)
               : <ToolCall key={p.id} part={p} />)}
             {m.streaming ? <p className="text-soft mt-1 text-[12px]">{running ? "Reading from the network..." : m.parts.length ? "Writing..." : "Working..."}</p> : null}
+            {m.parts.some((p) => p.type === "tool" && p.tool === "propose_cloud_fix" && p.ok) ? <p className="mt-2 text-[13px]"><a href="/cloud#approvals" className="font-medium underline">Review and approve on the Cloud page</a></p> : null}
             {m.error ? <p role="alert" className="mt-1 text-[13px] text-bad">{m.error}</p> : null}
           </div>
         ))}
       </div>
 
       {problem ? <p role="alert" className="mt-2 text-[13px] text-bad">{problem}</p> : null}
-      {settings ? <PrivacyNotice mode={settings.llmPrivacy} environment={labs.labs.find((l) => l.id === settings.selectedLabId)?.environment ?? null} /> : null}
+      {cloudAccount ? <p className="text-soft mt-3 border-l-2 border-line pl-2.5 text-[12px]" data-testid="privacy-notice"><strong className="font-semibold text-ink">Cloud data is always masked.</strong> Account numbers, resource ids and names, and addresses are swapped for stand-ins before they reach the AI model.</p> : settings ? <PrivacyNotice mode={settings.llmPrivacy} environment={labs.labs.find((l) => l.id === settings.selectedLabId)?.environment ?? null} /> : null}
       <form className="mt-3 flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <label className="sr-only" htmlFor="assistant-input">Message</label>
         <textarea id="assistant-input" ref={inputRef} rows={2} value={input} maxLength={4000} onChange={(e) => setInput(e.target.value)} placeholder="Ask about the network, a device, or a problem"

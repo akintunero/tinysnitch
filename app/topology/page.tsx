@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useApp } from "@/components/layout/status-provider";
+import { CloudTopology } from "@/components/topology/cloud-topology";
 import { TopologyView } from "@/components/topology/topology-view";
 import { EmptyState, PageHeader } from "@/components/ui/status-dot";
 
 export default function Topology() {
-  const { status, settings, labs } = useApp();
+  const { status, settings, labs, cloudMode } = useApp();
 
+  if (cloudMode) return <CloudTopology />;
   if (!status || !settings) return <p className="text-soft">Loading...</p>;
   // Only a network that comes from CML needs the CML connection; an inventory, Ansible or NetBox network is read directly.
   const selected = labs.labs.find((l) => l.id === settings.selectedLabId);

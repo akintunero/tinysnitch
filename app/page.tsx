@@ -82,7 +82,8 @@ function Health({ networkId }: { networkId: string }) {
 }
 
 export default function Overview() {
-  const { status, settings, labs } = useApp();
+  const { status, settings, labs, cloud } = useApp();
+  const fresh = !labs.loading && !labs.labs.length && cloud !== null && !cloud.length;
   const mcp = status?.mcp;
   const claude = status?.claude;
   const lab = labs.labs.find((l) => l.id === settings?.selectedLabId);
@@ -90,6 +91,16 @@ export default function Overview() {
   return (
     <>
       <PageHeader title="Overview" />
+      {fresh ? (
+        <section aria-labelledby="start" className="mb-8 rounded-md border border-accent/60 bg-surface p-4">
+          <h2 id="start" className="text-[14px] font-semibold">Get started</h2>
+          <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[13px]">
+            <li><span className="font-medium">Network devices:</span> point <code className="font-mono text-[12px]">TS_INVENTORY_FILE</code> in .env.local at an inventory file (copy inventory.example.yaml) and restart, then choose it on <Link className="underline" href="/networks">Networks</Link>.</li>
+            <li><span className="font-medium">AWS:</span> sign in with the AWS CLI, then scan on the <Link className="underline" href="/cloud">Cloud</Link> page.</li>
+            <li><span className="font-medium">Assistant (optional):</span> choose an AI model in .env.local. See <Link className="underline" href="/settings">Settings</Link>.</li>
+          </ul>
+        </section>
+      ) : null}
       {lab ? (
         <section aria-labelledby="health" className="mb-8">
           <h2 id="health" className="label mb-2">Health <span className="font-mono normal-case tracking-normal">{lab.title}</span></h2>

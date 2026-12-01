@@ -60,7 +60,7 @@ export function hostKeyStore(db: Db) {
 }
 
 export type AuditKind =
-  | "settings" | "mcp" | "tool_call" | "claude" | "lab" | "request" | "diagnostic" | "configuration" | "approval" | "backup" | "auth" | "error";
+  | "settings" | "mcp" | "tool_call" | "claude" | "lab" | "request" | "diagnostic" | "configuration" | "approval" | "backup" | "auth" | "cloud" | "error";
 
 export type AuditEvent = { id: number; at: string; kind: AuditKind; actor: string; summary: string; data: unknown };
 

@@ -43,7 +43,9 @@ export type ScopeList = { labs: LabSummary[]; warnings: string[] };
 export async function fetchScopes(): Promise<ScopeList> {
   const providers = getProviders();
   if (providers.length === 0) {
-    const why = [getContext().mcpConfigError, ...providerProblems.map((p) => `${p.provider}: ${p.message}`)].filter(Boolean).join(" ");
+    // Not having set up a lab simulator at all is not a fault, so its configuration message is left out.
+    const simulator = ["CML_MCP_TRANSPORT", "CML_MCP_COMMAND", "CML_MCP_URL"].some((n) => process.env[n]?.trim());
+    const why = [simulator ? getContext().mcpConfigError : null, ...providerProblems.map((p) => `${p.provider}: ${p.message}`)].filter(Boolean).join(" ");
     throw new HttpError(503, why || "No inventory is configured: set up the MCP connection or an inventory file.", "mcp_unavailable");
   }
   const labs: LabSummary[] = [];

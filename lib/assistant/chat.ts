@@ -12,6 +12,8 @@ import { PROPOSE_TOOL } from "./propose";
 import { buildToolSet } from "./policy";
 import { buildSystem } from "./system";
 import type { McpService } from "../mcp/service";
+import { CLOUD_SYSTEM, CLOUD_TOOLS, CloudMask, cloudMaskingClient, createCloudExecutor } from "../cloud/assistant";
+import { latestScan } from "../cloud/changes";
 
 async function isProduction(scopeId: string): Promise<boolean> {
   try {
@@ -41,7 +43,7 @@ export class UnknownConversationError extends Error {}
  */
 export async function runChat(
   ctx: Ctx & { llm: NonNullable<Ctx["llm"]>; mcp: McpService | null },
-  input: { conversationId?: string; message: string; signal?: AbortSignal; emit: (e: ChatEvent) => void },
+  input: { conversationId?: string; cloudAccount?: string; message: string; signal?: AbortSignal; emit: (e: ChatEvent) => void },
 ): Promise<void> {
   const { db, mcp } = ctx;
   const settings = getSettings(db);
@@ -50,14 +52,18 @@ export async function runChat(
 
   let conv = input.conversationId ? getConversation(db, input.conversationId) : null;
   if (input.conversationId && !conv) throw new UnknownConversationError();
+  // What the conversation is about: a cloud account, or the selected lab or network. One is never continued as the other.
+  const account = input.cloudAccount ?? null;
+  const about = account ? `aws:${account}` : settings.selectedLabId;
+  if (conv && (account || conv.labId?.startsWith("aws:")) && conv.labId !== about) throw new UnknownConversationError();
   if (conv && active.has(conv.id)) throw new ChatBusyError();
-  conv ??= createConversation(db, settings.selectedLabId, input.message);
+  conv ??= createConversation(db, about, input.message);
   active.add(conv.id);
 
   try {
     const history = replayHistory(getMessages(db, conv.id));
     addMessage(db, conv.id, "user", [{ type: "text", text: input.message }]);
-    addAudit(db, { kind: "request", actor: "user", summary: `Asked the assistant: ${input.message.replace(/\s+/g, " ").slice(0, 120)}`, data: { conversationId: conv.id, labId: settings.selectedLabId } });
+    addAudit(db, { kind: "request", actor: "user", summary: `Asked the assistant: ${input.message.replace(/\s+/g, " ").slice(0, 120)}`, data: { conversationId: conv.id, labId: about } });
     input.emit({ type: "conversation", id: conv.id, title: conv.title });
 
     const messages: MessageParam[] = [...history];
@@ -66,26 +72,27 @@ export async function runChat(
     else messages.push({ role: "user", content: input.message });
 
     // CML networks use the MCP server's own read tools; every other network goes through its provider and transport.
-    const scoped = settings.selectedLabId ? providerFor(settings.selectedLabId).provider : null;
+    const scoped = !account && settings.selectedLabId ? providerFor(settings.selectedLabId).provider : null;
     const neutral = scoped && scoped.kind !== "cml" ? scoped : null;
-    if (!neutral && !mcp) throw new Error("The MCP connection is not available.");
-    const cmlToolSet = neutral ? null : buildToolSet(mcp!.tools());
-    const tools = neutral ? NEUTRAL_TOOLS : [...cmlToolSet!.tools, ...(settings.selectedLabId ? [PROPOSE_TOOL] : [])];
+    if (!account && !neutral && !mcp) throw new Error("The MCP connection is not available.");
+    const cmlToolSet = account || neutral ? null : buildToolSet(mcp!.tools());
+    const tools = account ? CLOUD_TOOLS : neutral ? NEUTRAL_TOOLS : [...cmlToolSet!.tools, ...(settings.selectedLabId ? [PROPOSE_TOOL] : [])];
     const parts: Part[] = [];
     const toolPart = (id: string) => parts.find((p): p is Extract<Part, { type: "tool" }> => p.type === "tool" && p.id === id);
-    const execute = neutral ? createNeutralExecutor({ db, provider: neutral, scopeId: settings.selectedLabId! }) : createExecutor({ db, mcp: mcp!, toolSet: cmlToolSet!, scopeId: settings.selectedLabId });
+    const execute = account ? createCloudExecutor(db, account) : neutral ? createNeutralExecutor({ db, provider: neutral, scopeId: settings.selectedLabId! }) : createExecutor({ db, mcp: mcp!, toolSet: cmlToolSet!, scopeId: settings.selectedLabId });
 
     let error: string | null = null;
     let toolCalls = 0;
     let stopReason: string | null = null;
     // Everything that crosses to Claude goes through one wrapper that swaps identifying data for stand-ins and back.
-    const pseudo = await pseudonymiserFor(db, settings.selectedLabId, [settings.selectedLabTitle]);
+    const pseudo = account ? null : await pseudonymiserFor(db, settings.selectedLabId, [settings.selectedLabTitle]);
     const rawClient: MessagesClient = ctx.llm;
     try {
       const result = await runToolLoop({
-        client: pseudo ? pseudonymisingClient(rawClient, pseudo) : rawClient,
+        // A cloud account is always masked, whatever the privacy setting says about labs and networks.
+        client: account ? cloudMaskingClient(rawClient, new CloudMask(latestScan(db, account).snapshot)) : pseudo ? pseudonymisingClient(rawClient, pseudo) : rawClient,
         model,
-        system: buildSystem(settings.selectedLabId ? { id: settings.selectedLabId, title: settings.selectedLabTitle ?? settings.selectedLabId } : null, settings.executionMode, neutral ? { production: scoped ? await isProduction(settings.selectedLabId!) : false, direct: true } : undefined),
+        system: account ? CLOUD_SYSTEM : buildSystem(settings.selectedLabId ? { id: settings.selectedLabId, title: settings.selectedLabTitle ?? settings.selectedLabId } : null, settings.executionMode, neutral ? { production: scoped ? await isProduction(settings.selectedLabId!) : false, direct: true } : undefined),
         messages,
         tools,
         execute,

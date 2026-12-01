@@ -4,10 +4,11 @@ import { Menu, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { ActivityIcon, AssistantIcon, BackupsIcon, ConfigIcon, DiagnosticsIcon, NetworksIcon, OverviewIcon, ServicesIcon, SettingsIcon, TopologyIcon } from "@/components/ui/nav-icons";
+import { ActivityIcon, AssistantIcon, BackupsIcon, CloudIcon, ConfigIcon, DiagnosticsIcon, NetworksIcon, OverviewIcon, ServicesIcon, SettingsIcon, TopologyIcon } from "@/components/ui/nav-icons";
 import { Badge } from "@/components/ui/badge";
 import { StatusDot } from "@/components/ui/status-dot";
 import { ThemeToggle } from "./theme-toggle";
+import { TargetSelect, useShowingCloud } from "./target-select";
 import { cn } from "@/lib/utils";
 import { AuthScreen } from "./auth-screen";
 import { claudeLabel, claudeTone, mcpTone, StatusProvider, useApp } from "./status-provider";
@@ -18,6 +19,7 @@ const NAV: { group: string; items: { href: string; label: string; icon: Icon }[]
     { href: "/", label: "Overview", icon: OverviewIcon },
     { href: "/networks", label: "Networks", icon: NetworksIcon },
     { href: "/topology", label: "Topology", icon: TopologyIcon },
+    { href: "/cloud", label: "Cloud", icon: CloudIcon },
   ] },
   { group: "Operate", items: [
     { href: "/assistant", label: "Assistant", icon: AssistantIcon },
@@ -33,7 +35,8 @@ const MODE_LABEL = { suggest: "Suggest", approve: "Approve and deploy", autopilo
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const path = usePathname();
-  const { status, labs } = useApp();
+  const { status, labs, cloud } = useApp();
+  const waiting = cloud?.reduce((n, s) => n + (s.pending ?? 0), 0) ?? 0;
   const link = (href: string, label: string, Icon: Icon, count?: number | null) => {
     const active = href === "/" ? path === "/" : path.startsWith(href);
     return (
@@ -56,7 +59,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         {NAV.map((g) => (
           <div key={g.group}>
             <p className="label mb-1 pl-3">{g.group}</p>
-            <div>{g.items.map((n) => link(n.href, n.label, n.icon, n.href === "/networks" && labs.labs.length ? labs.labs.length : null))}</div>
+            <div>{g.items.map((n) => link(n.href, n.label, n.icon, n.href === "/networks" && labs.labs.length ? labs.labs.length : n.href === "/cloud" && waiting ? waiting : null))}</div>
           </div>
         ))}
       </div>
@@ -78,10 +81,9 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 }
 
 function Header({ onMenu }: { onMenu: () => void }) {
-  const { status, settings, labs, selectLab, session, signOut } = useApp();
-  const selected = settings?.selectedLabId ?? "";
-  const known = labs.labs.some((l) => l.id === selected);
-  const current = labs.labs.find((l) => l.id === selected);
+  const { status, settings, labs, session, signOut } = useApp();
+  const onCloud = useShowingCloud();
+  const current = onCloud ? undefined : labs.labs.find((l) => l.id === settings?.selectedLabId);
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 md:gap-3 border-b border-line bg-surface px-3 md:px-4">
       <button type="button" onClick={onMenu} aria-label="Open navigation" className="rounded-sm p-1.5 hover:bg-surface-2 md:hidden">
@@ -89,20 +91,7 @@ function Header({ onMenu }: { onMenu: () => void }) {
       </button>
       <Link href="/" className="whitespace-nowrap text-[14px] font-semibold tracking-tight">Tiny Snitch</Link>
       <span className="hidden h-4 w-px bg-line sm:block" aria-hidden />
-      <label className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none text-[12px]">
-        <span className="text-soft hidden sm:inline">Network</span>
-        <select
-          aria-label="Current network"
-          value={known ? selected : ""}
-          disabled={labs.labs.length === 0}
-          onChange={(e) => void selectLab(e.target.value || null).catch(() => undefined)}
-          className="h-7 w-full min-w-0 max-w-[11rem] truncate rounded-sm border border-line bg-bg px-2 text-[12px] disabled:opacity-60 sm:max-w-xs"
-        >
-          <option value="">{labs.loading ? "Loading networks" : labs.labs.length ? "Select a network" : labs.error ? "Unavailable" : "No networks"}</option>
-          {!known && settings?.selectedLabTitle ? <option value="" disabled>{settings.selectedLabTitle} (not found)</option> : null}
-          {labs.labs.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}
-        </select>
-      </label>
+      <TargetSelect />
       {current?.environment === "production" ? <Badge className="text-warn"><span title="Changes here always need a person's approval">Production</span></Badge> : null}
       <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-4">
         {status?.mcp.configured === false ? null : <StatusDot className="hidden sm:inline-flex" tone={mcpTone(status?.mcp.status)} label={`MCP ${status?.mcp.status ?? "checking"}`} />}

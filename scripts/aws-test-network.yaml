@@ -1,0 +1,162 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Deliberately misconfigured networking for testing Tiny Snitch's cloud checks. Use only in a throwaway sandbox account.
+  No servers are created, so nothing listens behind the open rules. Delete the stack when you are done.
+
+Parameters:
+  WithLoadBalancer:
+    Type: String
+    AllowedValues: ["no", "yes"]
+    Default: "no"
+    Description: Also create an internet-facing load balancer on plain HTTP (charged by the hour).
+
+Conditions:
+  LoadBalancer: !Equals [!Ref WithLoadBalancer, "yes"]
+
+Resources:
+  # Expected finding: no flow logs (all three VPCs), overlapping ranges (app and overlap).
+  AppVpc:
+    Type: AWS::EC2::VPC
+    Properties: { CidrBlock: 10.20.0.0/16, Tags: [{ Key: Name, Value: ts-test-app }] }
+  OverlapVpc:
+    Type: AWS::EC2::VPC
+    Properties: { CidrBlock: 10.20.128.0/20, Tags: [{ Key: Name, Value: ts-test-overlap }] }
+  PeerVpc:
+    Type: AWS::EC2::VPC
+    Properties: { CidrBlock: 10.30.0.0/16, Tags: [{ Key: Name, Value: ts-test-peer }] }
+
+  Igw:
+    Type: AWS::EC2::InternetGateway
+    Properties: { Tags: [{ Key: Name, Value: ts-test-igw }] }
+  IgwAttach:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref AppVpc, InternetGatewayId: !Ref Igw }
+
+  # Expected finding: assigns public addresses automatically.
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref AppVpc
+      CidrBlock: 10.20.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags: [{ Key: Name, Value: ts-test-public }]
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref AppVpc
+      CidrBlock: 10.20.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags: [{ Key: Name, Value: ts-test-public-b }]
+  PrivateSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref AppVpc
+      CidrBlock: 10.20.3.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags: [{ Key: Name, Value: ts-test-private }]
+
+  PublicRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref AppVpc, Tags: [{ Key: Name, Value: ts-test-public }] }
+  InternetRoute:
+    Type: AWS::EC2::Route
+    DependsOn: IgwAttach
+    Properties: { RouteTableId: !Ref PublicRoutes, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Igw }
+  PublicAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicSubnet, RouteTableId: !Ref PublicRoutes }
+  PublicAssocB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicSubnetB, RouteTableId: !Ref PublicRoutes }
+
+  # A route over a peering. Delete the peering afterwards and the route becomes a blackhole.
+  Peering:
+    Type: AWS::EC2::VPCPeeringConnection
+    Properties: { VpcId: !Ref AppVpc, PeerVpcId: !Ref PeerVpc, Tags: [{ Key: Name, Value: ts-test-peering }] }
+  PrivateRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref AppVpc, Tags: [{ Key: Name, Value: ts-test-private }] }
+  PeerRoute:
+    Type: AWS::EC2::Route
+    Properties: { RouteTableId: !Ref PrivateRoutes, DestinationCidrBlock: 10.30.0.0/16, VpcPeeringConnectionId: !Ref Peering }
+  PrivateAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateSubnet, RouteTableId: !Ref PrivateRoutes }
+
+  # Expected finding: SSH and RDP reachable from the internet (critical). Only a network interface sits behind it.
+  ExposedGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Test - management ports open to the internet
+      GroupName: ts-test-exposed
+      VpcId: !Ref AppVpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 3389, ToPort: 3389, CidrIp: 0.0.0.0/0 }
+  ExposedInterface:
+    Type: AWS::EC2::NetworkInterface
+    Properties: { SubnetId: !Ref PublicSubnet, GroupSet: [!Ref ExposedGroup], Description: ts-test exposed interface }
+  ExposedAddress:
+    Type: AWS::EC2::EIP
+    DependsOn: IgwAttach
+    Properties: { Domain: vpc }
+  ExposedAddressLink:
+    Type: AWS::EC2::EIPAssociation
+    Properties: { AllocationId: !GetAtt ExposedAddress.AllocationId, NetworkInterfaceId: !Ref ExposedInterface }
+
+  # Expected finding: allows PostgreSQL from anywhere (high). Used, but not reachable: no public address.
+  DatabaseGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Test - database port open to the internet
+      GroupName: ts-test-database
+      VpcId: !Ref AppVpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, CidrIp: 0.0.0.0/0 }
+  DatabaseInterface:
+    Type: AWS::EC2::NetworkInterface
+    Properties: { SubnetId: !Ref PrivateSubnet, GroupSet: [!Ref DatabaseGroup], Description: ts-test database interface }
+
+  # Expected findings: every port from anywhere (low, unattached) and not used.
+  ForgottenGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Test - everything open, attached to nothing
+      GroupName: ts-test-forgotten
+      VpcId: !Ref AppVpc
+      SecurityGroupIngress:
+        - { IpProtocol: "-1", CidrIp: 0.0.0.0/0 }
+
+  # Expected finding: internet-facing plain HTTP.
+  WebGroup:
+    Type: AWS::EC2::SecurityGroup
+    Condition: LoadBalancer
+    Properties:
+      GroupDescription: Test - web
+      VpcId: !Ref AppVpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+  Balancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Condition: LoadBalancer
+    DependsOn: InternetRoute
+    Properties:
+      Name: ts-test-http
+      Scheme: internet-facing
+      Subnets: [!Ref PublicSubnet, !Ref PublicSubnetB]
+      SecurityGroups: [!Ref WebGroup]
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Condition: LoadBalancer
+    Properties:
+      LoadBalancerArn: !Ref Balancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - { Type: fixed-response, FixedResponseConfig: { StatusCode: "200", ContentType: text/plain, MessageBody: test } }
+
+Outputs:
+  PeeringId:
+    Description: Delete this peering connection to create the blackhole route.
+    Value: !Ref Peering

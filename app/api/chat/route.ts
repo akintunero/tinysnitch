@@ -11,6 +11,7 @@ export const maxDuration = 300;
 
 const body = z.object({
   conversationId: z.uuid().optional(),
+  cloudAccount: z.string().regex(/^\d{12}$/).optional(),
   message: z.string().trim().min(1, "Write a message first.").max(4000, "That message is too long (4000 characters at most)."),
 });
 
@@ -19,12 +20,12 @@ const body = z.object({
  * proper status code; once streaming starts, problems arrive as an "error" event.
  */
 export const POST = route(async (req) => {
-  const { message, conversationId } = await readJson(req, body);
+  const { message, conversationId, cloudAccount } = await readJson(req, body);
   const ctx = getContext();
   // A network that is not a CML lab is reached through its own provider, so the CML connection is not required for it.
   const selected = getSettings(ctx.db).selectedLabId;
   const direct = selected ? providerFor(selected).provider : null;
-  const mcp = direct && direct.kind !== "cml" ? ctx.mcp : (await requireMcp()).mcp;
+  const mcp = cloudAccount || (direct && direct.kind !== "cml") ? ctx.mcp : (await requireMcp()).mcp;
   if (!ctx.llm) throw new HttpError(503, ctx.claude.configError ?? "No AI model is configured.", "claude_unavailable");
   const live = { ...ctx, llm: ctx.llm, mcp };
 
@@ -42,7 +43,7 @@ export const POST = route(async (req) => {
         }
       };
       try {
-        await runChat(live, { conversationId, message, signal: abort.signal, emit });
+        await runChat(live, { conversationId, cloudAccount, message, signal: abort.signal, emit });
       } catch (e) {
         if (e instanceof ChatBusyError) emit({ type: "error", message: "This conversation is still answering the previous message." });
         else if (e instanceof UnknownConversationError) emit({ type: "error", message: "That conversation no longer exists." });
